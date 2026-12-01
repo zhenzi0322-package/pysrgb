@@ -6,8 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
   build-wheels:
@@ -28,7 +27,7 @@ jobs:
 
       - name: Clone Codeup private repo
         run: |
-          git clone https://oauth2:${{ secrets.CODEUP_TOKEN }}@codeup.aliyun.com/zheniz0322/Python/packages/pysrgb.git demo
+          git clone -b develop --depth 1 https://oauth2:${{ secrets.CODEUP_TOKEN }}@codeup.aliyun.com/zheniz0322/Python/packages/pysrgb.git demo
           ls ./
 
       - name: Setup Python ${{ matrix.python }}
@@ -69,47 +68,20 @@ jobs:
               print(f'{filename:<50} {size} bytes')
           "
 
-      # 失败上传调试包
-      - name: Upload debug artifact on failure
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: debug-wheel-fail-cp${{ matrix.python }}-${{ matrix.os }}
-          path: wheelhouse/
-
-      # 上传产物
-      - name: Upload built wheel artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: wheel-cp${{ matrix.python }}-${{ matrix.os }}
-          path: wheelhouse/*.whl
-  
-  publish:
-    needs: build-wheels
-    runs-on: ubuntu-latest
-
-    environment:
-      name: pypi
-
-    permissions:
-      id-token: write
-
-    steps:
-      - name: Download all wheels
-        uses: actions/download-artifact@v4
-        with:
-          pattern: wheel-*
-          path: artifacts
-
-      - name: Collect wheels
-        run: |
-          mkdir -p dist
-          find artifacts -name "*.whl" -exec cp {} dist/ \;
-
+      # 发布产物（twine 失败时下面的调试步骤也能捕获上传失败场景）
       - name: Publish to product
         env:
           TWINE_USERNAME: ${{ secrets.REPO_USERNAME }}
           TWINE_PASSWORD: ${{ secrets.REPO_PASSWORD }}
         run: |
           python -m pip install --upgrade twine
-          twine upload --repository-url https://packages.aliyun.com/60b5e1fcdbbed34fe0f0a580/pypi/repo-wgnku dist/*
+          twine upload --repository-url https://packages.aliyun.com/60b5e1fcdbbed34fe0f0a580/pypi/repo-wgnku --non-interactive wheelhouse/*.whl
+
+      # 失败上传调试包（必须放在 publish 之后，才能覆盖上传失败）
+      - name: Upload debug artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: debug-wheel-fail-cp${{ matrix.python }}-${{ matrix.os }}
+          path: wheelhouse/
+          retention-days: 3
